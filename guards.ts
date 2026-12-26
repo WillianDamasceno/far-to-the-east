@@ -1,9 +1,21 @@
 import { driverX } from "./train";
 import { pitch, carAt, deckZone, roof, floor, engineX } from "./movement";
+import type {
+  GameState,
+  Guard,
+  GuardAlertState,
+  Theme,
+  WeaponId,
+} from "./types";
 
-export function createGuards(money = null, theme = "desert") {
+export function createGuards(
+  money: number | null = null,
+  theme: Theme = "desert",
+): Guard[] {
   const ww2 = theme === "ww2-snow";
-  const make = (extra) => ({
+  const make = (
+    extra: Pick<Guard, "x" | "dir" | "target" | "wait"> & Partial<Guard>,
+  ): Guard => ({
     speed: 33 + Math.random() * 13,
     walking: false,
     motion: "deck",
@@ -46,21 +58,40 @@ export function createGuards(money = null, theme = "desert") {
 // unaware: slow patrol, no idea where John is.
 // attention: fast search, still no idea where John is.
 // aware: fast, knows exactly where John is.
-const rank = { unaware: 0, attention: 1, aware: 2 };
-export function alertGuard(g, state) {
+const rank: Record<GuardAlertState, number> = {
+  unaware: 0,
+  attention: 1,
+  aware: 2,
+};
+export function alertGuard(g: Guard, state: GuardAlertState): void {
   if (rank[state] > rank[g.state ?? "unaware"]) g.state = state;
 }
-function sameArea(s, g) {
+function sameArea(
+  s: { motion: string; x: number },
+  g: { motion: string; x: number },
+): boolean {
   if (s.motion !== g.motion) return false;
   if (s.motion === "roof") return Math.abs(s.x - g.x) <= 125;
   return s.motion === "deck" && deckZone(s.x) === deckZone(g.x);
 }
-function canSeeJohn(s, g) {
+function canSeeJohn(s: GameState, g: Guard): boolean {
   return sameArea(s, g) && (s.x - g.x) * g.dir > 0;
 }
-export const threatened = (s) => s.guards.some((g) => canSeeJohn(s, g));
+export const threatened = (s: GameState): boolean =>
+  s.guards.some((g) => canSeeJohn(s, g));
 
-export const weapons = {
+export interface WeaponSpec {
+  hitChance?: number;
+  closeRange?: number;
+  maxRange?: number;
+  minHitChance?: number;
+  damage?: number;
+  cooldown: number;
+  melee?: boolean;
+  range?: number;
+}
+
+export const weapons: Record<WeaponId, WeaponSpec> = {
   revolver: {
     hitChance: 0.75,
     closeRange: 50,
@@ -84,18 +115,26 @@ export const weapons = {
   },
 };
 
-export function hitChanceAt(weapon, distance) {
+export function hitChanceAt(weapon: WeaponId | undefined, distance: number): number {
   const w = weapons[weapon ?? "revolver"] ?? weapons.revolver;
-  if (distance <= w.closeRange) return w.hitChance;
-  if (distance >= w.maxRange) return w.minHitChance;
-  const t = (distance - w.closeRange) / (w.maxRange - w.closeRange);
-  return w.hitChance + t * (w.minHitChance - w.hitChance);
+  const hitChance = w.hitChance ?? 0.75;
+  const closeRange = w.closeRange ?? 50;
+  const maxRange = w.maxRange ?? 200;
+  const minHitChance = w.minHitChance ?? 0.25;
+  if (distance <= closeRange) return hitChance;
+  if (distance >= maxRange) return minHitChance;
+  const t = (distance - closeRange) / (maxRange - closeRange);
+  return hitChance + t * (minHitChance - hitChance);
 }
 
 export const HEADSHOT_CHANCE = 0.05;
 export const HAT_SHOT_CHANCE = 0.15;
 
-function dropHat(s, target, dir) {
+function dropHat(
+  s: GameState,
+  target: { x: number; y: number; motion: GameState["motion"]; hat?: boolean; kind?: string },
+  dir: number,
+): void {
   target.hat = false;
   (s.hats ??= []).push({
     x: target.x,
@@ -112,13 +151,13 @@ function dropHat(s, target, dir) {
 }
 
 export function shoot(
-  s,
-  roll = s.roll ?? Math.random,
-  headshotRoll = s.headshotRoll ?? Math.random,
-  hatRoll = s.hatRoll ?? Math.random,
-) {
+  s: GameState,
+  roll: () => number = s.roll ?? Math.random,
+  headshotRoll: () => number = s.headshotRoll ?? Math.random,
+  hatRoll: () => number = s.hatRoll ?? Math.random,
+): boolean {
   const w = weapons[s.weapon ?? "revolver"] ?? weapons.revolver;
-  let nearest,
+  let nearest: Guard | undefined,
     distance = Infinity;
   for (const g of s.guards) {
     const ahead = (g.x - s.x) * s.dir;
@@ -130,19 +169,20 @@ export function shoot(
   const driverAhead = (driverX - s.x) * s.dir;
   s.lastShot = null;
   if (w.melee) {
+    const range = w.range ?? 34;
     if (
       s.train?.driverAlive &&
       s.motion === "deck" &&
       deckZone(s.x) === deckZone(driverX) &&
       driverAhead >= 0 &&
-      driverAhead <= w.range &&
+      driverAhead <= range &&
       driverAhead < distance
     ) {
       s.train.driverAlive = false;
       s.lastShot = "knifeHit";
       return true;
     }
-    if (!nearest || distance > w.range) {
+    if (!nearest || distance > range) {
       s.lastShot = "knifeMiss";
       return false;
     }
@@ -228,7 +268,7 @@ export function shoot(
   return true;
 }
 
-function chooseDestination(g) {
+function chooseDestination(g: Guard): void {
   const here = carAt(g.x);
   let next = here;
   if (Math.random() < 0.42) {
@@ -240,7 +280,7 @@ function chooseDestination(g) {
 }
 
 const gaps = [pitch - 16, 2 * pitch - 16, 3 * pitch - 16, engineX - 16];
-function approach(g, target, dt) {
+function approach(g: Guard, target: number, dt: number): void {
   const delta = target - g.x;
   if (!delta) return;
   g.dir = Math.sign(delta);
@@ -248,23 +288,31 @@ function approach(g, target, dt) {
   g.x += g.dir * Math.min(Math.abs(delta), dt * (60 + g.speed * 0.65));
 }
 
-function chase(g, s, dt, keepFar = false) {
+function chase(
+  g: Guard,
+  s: { x: number; motion: string },
+  dt: number,
+  keepFar = false,
+): void {
   if (g.motion === "climb" || g.motion === "fall") {
     const up = g.motion === "climb";
     const end = up ? roof : floor;
+    const landing = g.landing ?? g.x;
     g.y +=
       Math.sign(end - g.y) *
       Math.min(Math.abs(end - g.y), dt * (up ? 145 : 185));
-    if (!up) approach(g, g.landing, dt);
+    if (!up) approach(g, landing, dt);
     if (g.y === end) {
-      if (up) approach(g, g.landing, dt);
-      if (!up || g.x === g.landing) g.motion = up ? "roof" : "deck";
+      if (up) approach(g, landing, dt);
+      if (!up || g.x === landing) g.motion = up ? "roof" : "deck";
     }
     return;
   }
   if (g.motion === "jump") {
-    g.progress = Math.min(1, g.progress + dt / 0.72);
-    g.x = g.takeoff + (g.landing - g.takeoff) * g.progress;
+    g.progress = Math.min(1, (g.progress ?? 0) + dt / 0.72);
+    const takeoff = g.takeoff ?? g.x;
+    const landing = g.landing ?? g.x;
+    g.x = takeoff + (landing - takeoff) * g.progress;
     g.y = roof - 37 * 4 * g.progress * (1 - g.progress);
     if (g.progress === 1) g.motion = "roof";
     return;
@@ -272,7 +320,7 @@ function chase(g, s, dt, keepFar = false) {
   const above = ["roof", "jump", "climb"].includes(s.motion);
   if (above !== (g.motion === "roof")) {
     // Prefer the closest real platform, breaking ties toward John.
-    const cost = (x) => Math.abs(g.x - x) + 0.25 * Math.abs(s.x - x);
+    const cost = (x: number) => Math.abs(g.x - x) + 0.25 * Math.abs(s.x - x);
     const gap = gaps.reduce((a, b) => (cost(a) < cost(b) ? a : b));
     const edge = above ? gap : gap + Math.sign(g.x - gap) * 20;
     approach(g, edge, dt);
@@ -327,24 +375,24 @@ function chase(g, s, dt, keepFar = false) {
   approach(g, sameArea(s, g) ? s.x - desired * dir : s.x, dt);
 }
 
-export const moneyX = (s) => s.money * pitch + 157;
-const trainStopped = (s) =>
-  s.train && !s.train.driverAlive && s.train.speed === 0;
+export const moneyX = (s: GameState): number => (s.money ?? 0) * pitch + 157;
+const trainStopped = (s: GameState): boolean =>
+  !!(s.train && !s.train.driverAlive && s.train.speed === 0);
 
-function together(a, b) {
+function together(a: Guard, b: Guard): boolean {
   if (a.motion !== b.motion) return false;
   if (a.motion === "roof") return Math.abs(a.x - b.x) <= 125;
   return a.motion === "deck" && deckZone(a.x) === deckZone(b.x);
 }
 // A guard who knows where John is (or is running for help) warns any unaware guard he meets.
-function shareAwareness(guards) {
+function shareAwareness(guards: Guard[]): void {
   for (const a of guards)
     if (a.state === "aware" || a.fleeing)
       for (const b of guards) if (together(a, b)) alertGuard(b, "attention");
 }
 
-function nearestUnaware(g, guards) {
-  let best,
+function nearestUnaware(g: Guard, guards: Guard[]): Guard | undefined {
+  let best: Guard | undefined,
     dist = Infinity;
   for (const other of guards) {
     if (other === g || other.state !== "unaware") continue;
@@ -357,7 +405,7 @@ function nearestUnaware(g, guards) {
   return best;
 }
 
-function searchTarget(g) {
+function searchTarget(g: Guard): { x: number; motion: "roof" | "deck" } {
   g.search ??= {
     x: 20 + Math.random() * (engineX - 60),
     motion: Math.random() < 0.3 ? "roof" : "deck",
@@ -365,16 +413,17 @@ function searchTarget(g) {
   return g.search;
 }
 
-export function updateGuards(s, dt) {
+export function updateGuards(s: GameState, dt: number): void {
   s.guardFired = false;
   for (const h of s.hats ?? []) {
     if (h.landed) continue;
-    h.vy += 420 * dt;
-    h.x += h.vx * dt;
+    h.vy = (h.vy ?? 0) + 420 * dt;
+    h.x += (h.vx ?? 0) * dt;
     h.y += h.vy * dt;
-    h.rot += h.vrot * dt;
-    if (h.y >= h.floor) {
-      h.y = h.floor;
+    h.rot = (h.rot ?? 0) + (h.vrot ?? 0) * dt;
+    const floorY = h.floor ?? floor;
+    if (h.y >= floorY) {
+      h.y = floorY;
       h.vx = 0;
       h.vy = 0;
       h.vrot = 0;

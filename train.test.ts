@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
 import { createTrain, advanceTrain, driverX } from "./train";
 import { shoot, createGuards } from "./guards";
-const cab = () => ({
+import { floor } from "./movement";
+import type { GameState } from "./types";
+
+const cab = (): GameState & { train: NonNullable<GameState["train"]> } => ({
   train: createTrain(),
   motion: "deck",
   x: driverX - 22,
+  y: floor,
   dir: 1,
+  hp: 3,
   guards: [],
   roll: () => 0,
+  headshotRoll: () => 1,
 });
 test("shooting the driver slows the train to a permanent stop", () => {
   const s = cab();

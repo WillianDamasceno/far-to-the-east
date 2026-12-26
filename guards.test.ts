@@ -10,9 +10,10 @@ import {
   HEADSHOT_CHANCE,
   HAT_SHOT_CHANCE,
 } from "./guards";
-import { pitch, deckZone } from "./movement";
+import { pitch, deckZone, floor } from "./movement";
+import type { GameState, Guard, GuardAlertState } from "./types";
 
-function state(...positions) {
+function state(...positions: number[]): GameState {
   const guards = createGuards().slice(0, positions.length);
   guards.forEach((g, i) =>
     Object.assign(g, { x: positions[i], wait: 0, speed: 40, tactic: "close" }),
@@ -20,6 +21,7 @@ function state(...positions) {
   return {
     motion: "deck",
     x: 100,
+    y: floor,
     dir: 1,
     guards,
     alert: false,
@@ -181,7 +183,7 @@ test("when the train stops, guards either hunt John or defend the money wagon", 
   const s = state(100, 400, 700, 1000);
   s.money = 2;
   s.x = 100;
-  s.train = { driverAlive: false, speed: 0 };
+  s.train = { driverAlive: false, speed: 0, distance: 0 };
   s.guards.forEach((g) => (g.role = "defend"));
   s.guards[0].role = "hunt";
   for (let i = 0; i < 600; i++) updateGuards(s, 0.05);
@@ -191,7 +193,7 @@ test("when the train stops, guards either hunt John or defend the money wagon", 
 });
 test("guards keep patrolling while the train is still moving or slowing", () => {
   const s = state(100);
-  s.train = { driverAlive: false, speed: 40 };
+  s.train = { driverAlive: false, speed: 40, distance: 0 };
   updateGuards(s, 0.05);
   expect(s.guards[0].role).toBeUndefined();
 });
@@ -200,7 +202,7 @@ test("guards that picked a role when the train stopped get one, each of the two 
   for (let i = 0; i < 60; i++) {
     const s = state(100);
     s.money = 1;
-    s.train = { driverAlive: false, speed: 0 };
+    s.train = { driverAlive: false, speed: 0, distance: 0 };
     updateGuards(s, 0.05);
     roles.add(s.guards[0].role);
   }
@@ -223,13 +225,13 @@ test("a wounded defender drops his post and turns on John", () => {
   const s = state(700);
   s.money = 2;
   s.x = 100;
-  s.train = { driverAlive: false, speed: 0 };
+  s.train = { driverAlive: false, speed: 0, distance: 0 };
   s.guards[0].role = "defend";
   s.x = 650;
   s.guards[0].x = 700;
   s.guards[0].dir = -1;
   shoot(s);
-  expect(s.guards[0].role).toBe("hunt");
+  expect(s.guards[0].role as string).toBe("hunt");
   // He turns toward the shot, so he sees John and now knows where he is.
   updateGuards(s, 0.05);
   expect(s.guards[0].state).toBe("aware");
@@ -322,19 +324,19 @@ test("a guard who turns toward a corpse while patrolling notices it", () => {
   expect(g.state).toBe("attention");
 });
 
-const walked = (g, seconds) => {
+const walked = (g: Guard, seconds: number) => {
   const x0 = g.x;
-  return (s) => {
+  return (s: GameState) => {
     for (let i = 0; i < seconds * 20; i++) updateGuards(s, 0.05);
     return Math.abs(g.x - x0);
   };
 };
 test("unaware walks slow, attention and aware walk fast", () => {
-  const make = (state) => {
-    const s = state2(state);
+  const make = (st: GuardAlertState) => {
+    const s = state2(st);
     return walked(s.guards[0], 1)(s);
   };
-  const state2 = (st) => {
+  const state2 = (st: GuardAlertState): GameState => {
     const s = state(600);
     const g = s.guards[0];
     s.x = 1100;
@@ -372,7 +374,7 @@ test("an attention guard becomes aware as soon as he sees John", () => {
   g.dir = 1;
   g.search = { x: 600, motion: "deck" };
   updateGuards(s, 0.05);
-  expect(g.state).toBe("aware");
+  expect(g.state as string).toBe("aware");
   expect(s.alert).toBe(true);
 });
 test("states never go backwards", () => {
@@ -455,9 +457,10 @@ test("the money wagon always spawns two sitting guards who stay seated until ale
   const sitting = guards.filter((g) => g.sitting);
   expect(sitting).toHaveLength(2);
   expect(sitting.every((g) => deckZone(g.x) === 4)).toBe(true);
-  const s = {
+  const s: GameState = {
     motion: "roof",
     x: 100,
+    y: floor,
     dir: 1,
     guards: sitting,
     alert: false,
@@ -486,7 +489,7 @@ test("missed shots have a 15% chance to shoot off a guard's or John's hat with n
   expect(s.hats).toHaveLength(1);
   // Hat falls and lands on the floor
   for (let i = 0; i < 40; i++) updateGuards(s, 0.05);
-  expect(s.hats[0].landed).toBe(true);
+  expect(s.hats![0].landed).toBe(true);
 
   // Guard misses John -> hat shot knocks John's hat off, no damage
   const s2 = state(150);
@@ -546,9 +549,10 @@ test("WW2 snowy scenario spawns shotgun soldiers who deal 2 hearts per shot", ()
   expect(hitChanceAt("shotgun", 40)).toBe(0.9);
   expect(hitChanceAt("shotgun", 150)).toBe(0.15);
 
-  const s = {
+  const s: GameState = {
     motion: "deck",
     x: 100,
+    y: floor,
     dir: 1,
     guards: [{ ...soldiers[0], x: 145, dir: -1, state: "aware", attack: 0.01 }],
     alert: true,

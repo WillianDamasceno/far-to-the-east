@@ -1,5 +1,6 @@
 import { createGuards, updateGuards } from "./guards";
 import { test, expect } from "bun:test";
+import type { Corpse, DroppedHat, GameState } from "./types";
 import {
   pitch,
   roof,
@@ -16,19 +17,20 @@ import {
   dropCorpse,
   MED_SPAWN_CHANCE,
 } from "./movement";
-function player(x, dir) {
+function player(x: number, dir: number): GameState {
   return {
     x,
     dir,
     y: roof,
     vy: 0,
+    hp: 3,
     motion: "roof",
     inside: false,
     alert: false,
     guards: createGuards(),
   };
 }
-function advance(s, dir, frames) {
+function advance(s: GameState, dir: number, frames: number) {
   for (let i = 0; i < frames; i++) moveJohn(s, dir, 1 / 60);
 }
 for (let i = 1; i <= 4; i++)
@@ -72,8 +74,16 @@ test("landing short drops John onto the bridge", () => {
   advance(s, 0, 40);
   expect(s.motion).toBe("deck");
 });
-function offTheBack(train, jumping) {
-  const s = { ...player(60, -1), train, hp: 3, mode: "play" };
+function offTheBack(
+  train: { speed: number; driverAlive?: boolean; distance?: number },
+  jumping = false,
+): GameState {
+  const s: GameState = {
+    ...player(60, -1),
+    train: { driverAlive: true, distance: 0, ...train },
+    hp: 3,
+    mode: "play",
+  };
   if (jumping) {
     advance(s, -1, 30);
     jump(s);
@@ -117,13 +127,21 @@ test("John cannot climb from the ground far from the train's rear ladder", () =>
   expect(s.motion).toBe("ground");
 });
 test("the rear roof edge is the only way off, John stays on the front roof", () => {
-  const s = { ...player(1200, 1), train: { speed: 150 }, mode: "play" };
+  const s: GameState = {
+    ...player(1200, 1),
+    train: { driverAlive: true, speed: 150, distance: 0 },
+    mode: "play",
+  };
   advance(s, 1, 200);
   expect(s.motion).toBe("roof");
   expect(s.mode).toBe("play");
 });
 test("John keeps his full running speed while falling off the train", () => {
-  const s = { ...player(10, -1), train: { speed: 150 }, mode: "play" };
+  const s: GameState = {
+    ...player(10, -1),
+    train: { driverAlive: true, speed: 150, distance: 0 },
+    mode: "play",
+  };
   advance(s, -1, 3);
   expect(s.motion).toBe("drop");
   const x0 = s.x;
@@ -133,18 +151,18 @@ test("John keeps his full running speed while falling off the train", () => {
   expect(x0 - s.x).toBeCloseTo(112 * (12 / 60), 5);
 });
 test("the wind whips John's scarf outside but not between or inside wagons", () => {
-  const fast = { speed: 150 };
+  const fast = { driverAlive: true, speed: 150, distance: 0 };
   expect(windTarget({ motion: "roof", train: fast })).toBe(1);
   expect(windTarget({ motion: "jump", train: fast })).toBe(1);
   expect(windTarget({ motion: "climb", train: fast })).toBe(1);
   expect(windTarget({ motion: "ground", train: fast })).toBe(1);
-  expect(windTarget({ motion: "deck", inside: true, train: fast })).toBe(0);
-  expect(windTarget({ motion: "deck", inside: false, train: fast })).toBe(0);
+  expect(windTarget({ motion: "deck", train: fast })).toBe(0);
+  expect(windTarget({ motion: "deck", train: fast })).toBe(0);
   expect(windTarget({ motion: "fall", train: fast })).toBe(0);
-  expect(windTarget({ motion: "roof", train: { speed: 75 } })).toBe(0.5);
-  expect(windTarget({ motion: "roof", train: { speed: 0 } })).toBe(0);
+  expect(windTarget({ motion: "roof", train: { driverAlive: true, speed: 75, distance: 0 } })).toBe(0.5);
+  expect(windTarget({ motion: "roof", train: { driverAlive: true, speed: 0, distance: 0 } })).toBe(0);
 });
-const moneyCar = (extra = {}) => ({
+const moneyCar = (extra: Partial<GameState> = {}): GameState => ({
   ...player(pitch * 2 + 157, 1),
   motion: "deck",
   y: floor,
@@ -174,21 +192,21 @@ test("the cash cannot be picked up in the wrong wagon, outside, or far from the 
   expect(seen.hasMoney).toBe(true);
 });
 test("carrying the money off the rear of a moving train onto the horse wins", () => {
-  const s = {
+  const s: GameState = {
     ...player(60, -1),
-    train: { speed: 150 },
+    train: { driverAlive: true, speed: 150, distance: 0 },
     hasMoney: true,
     mode: "play",
   };
   for (let i = 0; i < 200 && s.mode === "play"; i++) moveJohn(s, -1, 1 / 60);
-  expect(s.mode).toBe("won");
-  expect(s.motion).toBe("mounted");
-  expect(s.hp).toBeUndefined();
+  expect(s.mode as string).toBe("won");
+  expect(s.motion as string).toBe("mounted");
+  expect(s.hp).toBe(3);
 });
 test("missing the horse with the money still means falling to the ground", () => {
-  const s = {
+  const s: GameState = {
     ...player(60, -1),
-    train: { speed: 150 },
+    train: { driverAlive: true, speed: 150, distance: 0 },
     hasMoney: true,
     hp: 3,
     mode: "play",
@@ -199,19 +217,24 @@ test("missing the horse with the money still means falling to the ground", () =>
   s.y = roof;
   s.vy = -277;
   for (let i = 0; i < 400 && s.motion === "drop"; i++) moveJohn(s, -1, 1 / 60);
-  expect(s.motion).toBe("ground");
-  expect(s.mode).toBe("lost");
+  expect(s.motion as string).toBe("ground");
+  expect(s.mode as string).toBe("lost");
 });
 test("without the money the horse cannot be mounted", () => {
-  const s = { ...player(60, -1), train: { speed: 150 }, hp: 3, mode: "play" };
+  const s: GameState = {
+    ...player(60, -1),
+    train: { driverAlive: true, speed: 150, distance: 0 },
+    hp: 3,
+    mode: "play",
+  };
   for (let i = 0; i < 200 && s.motion !== "ground"; i++)
     moveJohn(s, -1, 1 / 60);
-  expect(s.mode).toBe("lost");
+  expect(s.mode as string).toBe("lost");
 });
 test("with a stopped train John can walk to the horse on the ground and ride away", () => {
-  const s = {
+  const s: GameState = {
     ...player(60, -1),
-    train: { speed: 0 },
+    train: { driverAlive: false, speed: 0, distance: 0 },
     hasMoney: true,
     mode: "play",
   };
@@ -220,7 +243,7 @@ test("with a stopped train John can walk to the horse on the ground and ride awa
   s.y = roof;
   s.vy = -277;
   for (let i = 0; i < 400 && s.motion === "drop"; i++) moveJohn(s, -1, 1 / 60);
-  expect(s.mode).toBe("won");
+  expect(s.mode as string).toBe("won");
 });
 test("carrying the money slows John down, but he can still jump across gaps", () => {
   const light = player(100, 1);
@@ -252,8 +275,8 @@ test("each wagon has a 25% chance to spawn medication that restores one heart", 
   expect(collectItem(full)).toBeNull();
 });
 test("John can pick up, carry, and drop a dead guard while the hat stays where it fell", () => {
-  const corpse = { x: 140, y: floor, dir: 1, motion: "deck", dead: true, hp: 0, diedAt: 1 };
-  const hat = { x: 160, y: floor, landed: true, motion: "deck" };
+  const corpse: Corpse = { x: 140, y: floor, dir: 1, motion: "deck", dead: true, hp: 0, diedAt: 1 };
+  const hat: DroppedHat = { x: 160, y: floor, landed: true, motion: "deck" };
   const s = moneyCar({ x: 135, money: 3, corpses: [corpse], hats: [hat], t: 5 });
   expect(pickupCorpse(s)).toBe(true);
   expect(s.carryingCorpse).toBe(corpse);
@@ -263,13 +286,13 @@ test("John can pick up, carry, and drop a dead guard while the hat stays where i
   expect(dropCorpse(s)).toBe("dropped");
   expect(s.carryingCorpse).toBeNull();
   expect(s.corpses).toHaveLength(1);
-  expect(s.corpses[0].x).toBe(200);
+  expect(s.corpses![0].x).toBe(200);
   // The hat stays where it fell.
-  expect(s.hats[0].x).toBe(160);
+  expect(s.hats![0].x).toBe(160);
 });
 test("hiding a carried body in a wooden box keeps living guards unaware", () => {
-  const box = { car: 2, x: 100, w: 22, h: 20, stacked: false };
-  const corpse = { x: pitch * 2 + 110, y: floor, dir: 1, motion: "deck", dead: true, hp: 0, diedAt: 1 };
+  const box = { car: 2, x: 100, w: 22, h: 20, stacked: false, hasBody: false };
+  const corpse: Corpse = { x: pitch * 2 + 110, y: floor, dir: 1, motion: "deck", dead: true, hp: 0, diedAt: 1 };
   const s = moneyCar({
     x: pitch * 2 + 110,
     money: 0,

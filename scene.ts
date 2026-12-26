@@ -1,19 +1,27 @@
 import { createTrain } from "./train";
 import { carAt, pitch, deckZone, engineX, horseX } from "./movement";
-let c, w;
+import type { GameState, Guard, GuardKind, Theme, TrainState, WeaponId } from "./types";
+
+let c: CanvasRenderingContext2D, w: number;
 const ink = "#251724",
   gold = "#efad57";
-function r(x, y, a, b, color = ink) {
+function r(
+  x: number,
+  y: number,
+  a: number,
+  b: number,
+  color: string | CanvasGradient = ink,
+): void {
   c.fillStyle = color;
   c.fillRect(Math.round(x), Math.round(y), a, b);
 }
-function disc(x, y, radius, color) {
+function disc(x: number, y: number, radius: number, color: string): void {
   for (let i = -radius; i <= radius; i++) {
     let d = Math.round(Math.sqrt(radius ** 2 - i * i));
     r(x - d, y + i, d * 2, 1, color);
   }
 }
-function repeat(period, offset, fn) {
+function repeat(period: number, offset: number, fn: (x: number) => void): void {
   for (
     let x = (-Math.round(offset) % period) - period;
     x < w + period;
@@ -21,7 +29,7 @@ function repeat(period, offset, fn) {
   )
     fn(x);
 }
-function desert(t) {
+function desert(t: number): void {
   const sky = c.createLinearGradient(0, 0, 0, 210);
   ["#dc6960", "#ff9964", "#ffcc79", "#ffe299"].forEach((v, i) =>
     sky.addColorStop(i / 3, v),
@@ -65,7 +73,7 @@ function desert(t) {
     [229, 10, 171, 27, "#ffb356", "#e67a43"],
     [330, 17, 202, 54, "#ffac4c", "#c6553b"],
     [245, 29, 224, 41, "#eb7739", "#a14337"],
-  ]) {
+  ] as [number, number, number, number, string, string][]) {
     repeat(period, t * speed + period * 0.37, (x) => {
       for (let i = 0; i < period; i++) {
         let u = i / period,
@@ -123,7 +131,7 @@ function desert(t) {
       );
   });
 }
-function snowyWW2(t, time = 0) {
+function snowyWW2(t: number, time = 0): void {
   // Cold overcast WW2 winter sky
   const sky = c.createLinearGradient(0, 0, 0, 220);
   ["#2a3444", "#46566c", "#74879c", "#b5c5d4"].forEach((v, i) =>
@@ -171,7 +179,7 @@ function snowyWW2(t, time = 0) {
   for (let [period, speed, y, h, light, dark] of [
     [260, 14, 210, 34, "#a9bccd", "#7b91a6"],
     [220, 26, 228, 28, "#c9d7e4", "#98adc0"],
-  ]) {
+  ] as [number, number, number, number, string, string][]) {
     repeat(period, t * speed, (x) => {
       for (let i = 0; i < period; i++) {
         const u = i / period;
@@ -238,7 +246,23 @@ function snowyWW2(t, time = 0) {
     r(sx, sy, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1, "#f2f7fc");
   }
 }
-function person(x, y, dir, walk, guard = null, scarf = { wind: 1, t: 0 }) {
+interface ScarfOpts {
+  wind: number;
+  t: number;
+  carry?: boolean;
+  carryCorpse?: boolean;
+  hat?: boolean;
+  weapon?: WeaponId;
+  slash?: number;
+}
+function person(
+  x: number,
+  y: number,
+  dir: number,
+  walk: boolean,
+  guard: Partial<Guard> | null = null,
+  scarf: ScarfOpts = { wind: 1, t: 0 },
+): void {
   c.save();
   c.translate(Math.round(x), Math.round(y));
   c.scale(dir, 1);
@@ -292,7 +316,7 @@ function person(x, y, dir, walk, guard = null, scarf = { wind: 1, t: 0 }) {
   } else {
     r(-5, -36, 11, 3, "#3b221e");
   }
-  if (guard && guard.hp < 3) {
+  if (guard && (guard.hp ?? 3) < 3) {
     // Blood on the shoulder and sleeve, mirrored with the sprite.
     r(-7, -23, 7, 4, "#880e24");
     r(-5, -24, 4, 4, "#e02a27");
@@ -307,9 +331,10 @@ function person(x, y, dir, walk, guard = null, scarf = { wind: 1, t: 0 }) {
     }
   }
   if (!guard && scarf.weapon === "knife") {
-    const p = scarf.slash > 0 ? 1 - Math.min(1, scarf.slash / 0.14) : 0;
-    const thrust = scarf.slash > 0 ? Math.round(Math.sin(p * Math.PI) * 9) : 0;
-    const swingY = scarf.slash > 0 ? Math.round(-5 + p * 11) : 0;
+    const slash = scarf.slash ?? 0;
+    const p = slash > 0 ? 1 - Math.min(1, slash / 0.14) : 0;
+    const thrust = slash > 0 ? Math.round(Math.sin(p * Math.PI) * 9) : 0;
+    const swingY = slash > 0 ? Math.round(-5 + p * 11) : 0;
     // Arm & hand thrusting forward during slash
     r(4, -22 + Math.round(swingY * 0.4), 9 + thrust, 5);
     r(9 + thrust, -21 + Math.round(swingY * 0.5), 4, 3, "#ed9954");
@@ -376,7 +401,7 @@ function person(x, y, dir, walk, guard = null, scarf = { wind: 1, t: 0 }) {
 }
 // Companion horse galloping beside the train. Its stride follows the train's
 // real travel distance, so it slows to a trot and then stands as the train stops.
-function horse(x, y, train, time) {
+function horse(x: number, y: number, train: TrainState, time: number): void {
   const moving = Math.min(1, train.speed / 150);
   const phase = train.distance * 0.0201 * Math.PI * 2;
   const gallop = moving > 0.08;
@@ -388,14 +413,14 @@ function horse(x, y, train, time) {
   c.save();
   c.translate(Math.round(x), Math.round(y));
   r(-22, -1, 54, 3, "#3b1c2a");
-  const legs = [
+  const legs: [number, number][] = [
     [11, 0],
     [6, 0.5],
     [-9, 0.25],
     [-14, 0.75],
   ];
   const back = [1, 2];
-  const drawLeg = ([lx, off], dim) => {
+  const drawLeg = ([lx, off]: [number, number], dim: boolean) => {
     const a = gallop ? phase * moving + off * Math.PI * 2 : 0;
     const swing = gallop ? Math.round(Math.sin(a) * 7 * moving) : 0;
     const lift = gallop ? Math.round(Math.max(0, Math.cos(a)) * 6 * moving) : 0;
@@ -445,7 +470,13 @@ function horse(x, y, train, time) {
   [0, 3].forEach((i) => drawLeg(legs[i], false));
   c.restore();
 }
-function corpse(x, y, dir, age, kind = "guard") {
+function corpse(
+  x: number,
+  y: number,
+  dir: number,
+  age: number,
+  kind: GuardKind = "guard",
+): void {
   const ww2 = kind === "ww2";
   c.save();
   c.translate(Math.round(x), Math.round(y));
@@ -477,7 +508,7 @@ function corpse(x, y, dir, age, kind = "guard") {
   r(-4, -4, 3, 2, "#ed9954");
   c.restore();
 }
-function wagon(x, n, s) {
+function wagon(x: number, n: number, s: Partial<GameState>): void {
   const ww2 = s.theme === "ww2-snow";
   const body = ww2 ? "#545e6a" : "#823131";
   const plank = ww2 ? "#65707d" : "#9e4031";
@@ -540,13 +571,13 @@ function wagon(x, n, s) {
   c.font = "bold 11px monospace";
   c.textAlign = "center";
   c.fillText("0" + (n + 1), 130, 269);
-  if (s.inside && n === carAt(s.x)) {
+  if (s.inside && n === carAt(s.x ?? 0)) {
     r(14, 220, 232, 54, interior);
     for (let i = 0; i < 8; i++) {
       r(21 + i * 28, 226, 18, 22, inWinOuter);
       r(23 + i * 28, 228, 14, 18, inWinInner);
     }
-    const drawCrate = (bx, by, bw, bh) => {
+    const drawCrate = (bx: number, by: number, bw: number, bh: number) => {
       r(bx, by, bw, bh, ink);
       r(bx + 1, by + 1, bw - 2, bh - 2, "#7c482c");
       r(bx + 1, by + 1, bw - 2, 2, "#a8683e");
@@ -602,7 +633,7 @@ function wagon(x, n, s) {
   }
   c.restore();
 }
-function driver(time) {
+function driver(time: number): void {
   const pull = Math.round(2 * Math.sin(time * 1.6));
   const look = time % 8 > 6.5 ? -1 : 1;
   // Brass throttle and pedestal.
@@ -644,7 +675,13 @@ function driver(time) {
   c.restore();
 }
 
-function locomotive(engine, time, open, train, theme = "desert") {
+function locomotive(
+  engine: number,
+  time: number,
+  open: boolean,
+  train: TrainState,
+  theme: Theme = "desert",
+): void {
   const ww2 = theme === "ww2-snow";
   const trim = ww2 ? "#8b98a6" : gold;
   const cab = ww2 ? "#47505b" : "#632735";
@@ -847,7 +884,7 @@ function station() {
   }
 }
 
-export function draw(canvas, s) {
+export function draw(canvas: HTMLCanvasElement, s: GameState): void {
   w = Math.max(
     200,
     Math.round((360 * canvas.clientWidth) / canvas.clientHeight),
@@ -856,11 +893,15 @@ export function draw(canvas, s) {
     canvas.width = w;
     canvas.height = 360;
   }
-  c = canvas.getContext("2d");
+  const ctx2d = canvas.getContext("2d");
+  if (!ctx2d) return;
+  c = ctx2d;
   if (s.mode === "menu") return station();
+  const train = s.train ?? createTrain();
+  const t = s.t ?? 0;
   const ww2 = s.theme === "ww2-snow";
-  if (ww2) snowyWW2(s.train.distance / 150, s.t);
-  else desert(s.train.distance / 150);
+  if (ww2) snowyWW2(train.distance / 150, t);
+  else desert(train.distance / 150);
   const front = Math.max(0, Math.min(1, (s.x - engineX + 80) / 123));
   const cam = Math.round(s.x - w * 0.42 + front * Math.max(0, 154 - w * 0.58));
   const bridgeTrim = ww2 ? "#8b98a6" : gold;
@@ -884,12 +925,12 @@ export function draw(canvas, s) {
     }
   }
   if (engineX - cam < w + 30)
-    locomotive(engineX - cam, s.t, s.inside && s.x >= engineX, s.train, s.theme);
+    locomotive(engineX - cam, t, !!(s.inside && s.x >= engineX), train, s.theme);
   // The horse is anchored to the train, trailing behind the last wagon, so it
   // scrolls with the camera instead of staying fixed on the screen.
   const trail = horseX(s);
   if (trail - cam < w + 60 && trail - cam > -80)
-    horse(trail - cam, 301, s.train, s.t);
+    horse(trail - cam, 301, train, t);
   for (const g of [...(s.corpses ?? []), ...s.guards]) {
     const zone = deckZone(g.x);
     const gx = Math.round(g.x - cam);
@@ -900,7 +941,7 @@ export function draw(canvas, s) {
       !(s.inside && zone === 2 * carAt(s.x))
     ) {
       // Sitting guards stay hidden from outside so the money wagon isn't obvious.
-      if (g.sitting) {
+      if (!g.dead && g.sitting) {
         c.restore();
         continue;
       }
@@ -914,16 +955,17 @@ export function draw(canvas, s) {
       c.clip();
       c.globalAlpha = 0.8;
     }
-    if (g.dead) corpse(gx, g.y, g.dir, s.t - g.diedAt, g.kind);
+    if (g.dead) corpse(gx, g.y, g.dir, t - g.diedAt, g.kind);
     else
       person(
         gx,
         g.y,
         g.dir,
-        g.walking && Math.sin(s.t * 14 + g.x * 0.01) > 0,
+        g.walking && Math.sin(t * 14 + g.x * 0.01) > 0,
         g,
       );
     if (
+      !g.dead &&
       g.flash > 0 &&
       s.motion === g.motion &&
       (s.motion === "roof" || deckZone(s.x) === zone)
@@ -941,7 +983,7 @@ export function draw(canvas, s) {
       continue;
     c.save();
     c.translate(Math.round(h.x - cam), Math.round(h.y));
-    c.rotate(h.rot);
+    c.rotate(h.rot ?? 0);
     if (h.helmet) {
       r(-8, -7, 16, 5, "#394148");
       r(-6, -9, 12, 3, "#4c565f");
@@ -956,17 +998,17 @@ export function draw(canvas, s) {
   }
   const y = s.y;
   let x = Math.round(s.x - cam);
-  person(x, y, s.dir, s.walk && Math.sin(s.t * 24) > 0, null, {
+  person(x, y, s.dir, !!(s.walk && Math.sin(t * 24) > 0), null, {
     wind: s.wind ?? 1,
-    t: s.t,
+    t,
     carry: !!s.hasMoney,
     carryCorpse: !!s.carryingCorpse,
     hat: s.hat !== false,
     weapon: s.weapon,
     slash: s.slash ?? 0,
   });
-  if (s.slash > 0) {
-    const p = 1 - Math.min(1, s.slash / 0.14);
+  if ((s.slash ?? 0) > 0) {
+    const p = 1 - Math.min(1, (s.slash ?? 0) / 0.14);
     const alpha = Math.max(0, 1 - p * 0.85);
     const cx = x + s.dir * 10;
     const cy = Math.round(y) - 21;
@@ -991,11 +1033,11 @@ export function draw(canvas, s) {
     r(tx - 1, ty - 1, 3, 3, "#ffffff");
     c.restore();
   }
-  if (s.flash > 0) {
+  if ((s.flash ?? 0) > 0) {
     disc(x + s.dir * 24, Math.round(y) - 23, 5, "#ffbf42");
     r(x + s.dir * 24, y - 24, 3, 3, "#fffbe1");
   }
-  if (s.pickingUp && s.pickup > 0) {
+  if (s.pickingUp && (s.pickup ?? 0) > 0) {
     const cy = Math.round(y) - 54;
     c.save();
     c.beginPath();
@@ -1004,7 +1046,7 @@ export function draw(canvas, s) {
     c.lineWidth = 4;
     c.stroke();
     c.beginPath();
-    c.arc(x, cy, 10, -Math.PI / 2, -Math.PI / 2 + s.pickup * Math.PI * 2);
+    c.arc(x, cy, 10, -Math.PI / 2, -Math.PI / 2 + (s.pickup ?? 0) * Math.PI * 2);
     c.strokeStyle = "#ffd578";
     c.lineWidth = 2.5;
     c.lineCap = "round";

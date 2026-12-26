@@ -13,6 +13,7 @@ import "@fontsource/rye";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./style.css";
 import { draw } from "./scene";
+import type { GameMode, GameState, Level } from "./types";
 import {
   carAt,
   pitch,
@@ -27,11 +28,11 @@ import {
   pickupCorpse,
   dropCorpse,
 } from "./movement";
-const LEVELS = [
+const LEVELS: Level[] = [
   { id: 1, code: "Train 01", name: "Dune Express", theme: "desert" },
   { id: 2, code: "Train 02", name: "Iron Frost", theme: "ww2-snow" },
 ];
-const initial = (level = LEVELS[0]) => {
+const initial = (level: Level = LEVELS[0]): GameState => {
   const money = Math.floor(Math.random() * 4);
   return {
     level,
@@ -70,12 +71,12 @@ const initial = (level = LEVELS[0]) => {
     vy: 0,
   };
 };
-let s = { ...initial(), mode: "menu" },
-  keys = new Set();
+let s: GameState = { ...initial(), mode: "menu" },
+  keys = new Set<string>();
 const car = () => carAt(s.x);
-function action(k) {
+function action(k: string) {
   if (k === "Escape") {
-    if (["pause", "play"].includes(s.mode))
+    if (["pause", "play"].includes(s.mode ?? ""))
       s.mode = s.mode === "play" ? "pause" : "play";
     keys.clear();
     return;
@@ -99,7 +100,7 @@ function action(k) {
       sfx.land();
       return;
     }
-    if (s.weapon === "revolver" && !s.reload && s.ammo < 6) {
+    if (s.weapon === "revolver" && !s.reload && (s.ammo ?? 0) < 6) {
       s.reload = 2;
       sfx.reloadStart();
     }
@@ -109,7 +110,7 @@ function action(k) {
     s.pickup = 0;
   }
   if (k === "Space" && !s.fire) {
-    const w = weapons[s.weapon] ?? weapons.revolver;
+    const w = weapons[s.weapon ?? "revolver"] ?? weapons.revolver;
     if (w.melee) {
       s.fire = w.cooldown ?? 0.35;
       s.slash = 0.14;
@@ -125,7 +126,8 @@ function action(k) {
     s.fire = w.cooldown ?? 0.45;
     s.flash = 0.09;
     sfx.shot();
-    if (!--s.ammo) {
+    s.ammo = (s.ammo ?? 6) - 1;
+    if (!s.ammo) {
       s.reload = 2;
       sfx.reloadStart();
     }
@@ -137,16 +139,16 @@ function action(k) {
     else if (s.lastShot === "miss" || s.lastShot === "hatshot") sfx.miss();
   }
 }
-function update(dt) {
-  s.t += dt;
-  s.wind += (windTarget(s) - s.wind) * Math.min(1, dt * 8);
-  advanceTrain(s.train, dt);
+function update(dt: number) {
+  s.t = (s.t ?? 0) + dt;
+  s.wind = (s.wind ?? 1) + (windTarget(s) - (s.wind ?? 1)) * Math.min(1, dt * 8);
+  if (s.train) advanceTrain(s.train, dt);
 
-  s.fire = Math.max(0, s.fire - dt);
-  s.flash = Math.max(0, s.flash - dt);
-  s.slash = Math.max(0, s.slash - dt);
-  s.headshot = Math.max(0, s.headshot - dt);
-  s.sneakKill = Math.max(0, s.sneakKill - dt);
+  s.fire = Math.max(0, (s.fire ?? 0) - dt);
+  s.flash = Math.max(0, (s.flash ?? 0) - dt);
+  s.slash = Math.max(0, (s.slash ?? 0) - dt);
+  s.headshot = Math.max(0, (s.headshot ?? 0) - dt);
+  s.sneakKill = Math.max(0, (s.sneakKill ?? 0) - dt);
   if (s.reload) {
     s.reload = Math.max(0, s.reload - dt);
     if (!s.reload) {
@@ -173,7 +175,7 @@ function update(dt) {
   s.inSight = threatened(s);
   if (keys.has("KeyQ") && canInteract(s)) {
     s.pickingUp = true;
-    s.pickup = Math.min(1, s.pickup + dt);
+    s.pickup = Math.min(1, (s.pickup ?? 0) + dt);
     if (s.pickup >= 1) {
       s.pickingUp = false;
       s.pickup = 0;
@@ -187,7 +189,7 @@ function update(dt) {
   }
   if (s.mode === "won" && prevMode === "play") sfx.win();
   if (s.mode === "lost" && prevMode === "play") sfx.lose();
-  updateAmbience(s.train.speed, s.wind, s.mode === "play", dt);
+  updateAmbience(s.train?.speed ?? 0, s.wind, s.mode === "play", dt);
 }
 const controlsKey = "far-to-the-east:controls-hidden";
 const controlsHidden = () => {
@@ -197,15 +199,15 @@ const controlsHidden = () => {
     return false;
   }
 };
-const saveControlsHidden = (hidden) => {
+const saveControlsHidden = (hidden: boolean) => {
   try {
     localStorage.setItem(controlsKey, String(hidden));
   } catch {
     // Storage can be unavailable (private mode); the choice just won't persist.
   }
 };
-function LevelCard(props) {
-  let preview;
+function LevelCard(props: { level: Level; onStart: (level: Level) => void }) {
+  let preview!: HTMLCanvasElement;
   onMount(() => draw(preview, initial(props.level)));
   return (
     <button class="available" onClick={() => props.onStart(props.level)}>
@@ -215,7 +217,7 @@ function LevelCard(props) {
     </button>
   );
 }
-function LevelMenu(props) {
+function LevelMenu(props: { onStart: (level: Level) => void }) {
   return (
     <div class="selection">
       <h1>Far to the East</h1>
@@ -241,17 +243,20 @@ function LevelMenu(props) {
   );
 }
 function Game() {
-  let canvas;
-  const [ui, set] = createSignal({ ...s });
+  let canvas!: HTMLCanvasElement;
+  const [ui, set] = createSignal<GameState & { car: number }>({
+    ...s,
+    car: car(),
+  });
   const [controlsVisible, setControlsShown] = createSignal(!controlsHidden());
   const [muted, setMuted] = createSignal(isMuted());
-  const setControlsVisible = (visible) => {
+  const setControlsVisible = (visible: boolean) => {
     setControlsShown(visible);
     saveControlsHidden(!visible);
   };
   const [titleOpacity, setTitleOpacity] = createSignal(1);
   let currentLevel = LEVELS[0];
-  function reset(mode = "play", level = currentLevel) {
+  function reset(mode: GameMode = "play", level: Level = currentLevel) {
     currentLevel = level;
     keys.clear();
     s = { ...initial(level), mode };
@@ -275,27 +280,28 @@ function Game() {
       if (s.mode === "menu") draw(canvas, s);
     }).observe(canvas);
     let last = performance.now();
-    function frame(now) {
+    function frame(now: number) {
       if (s.mode === "play") update(Math.min(0.05, (now - last) / 1000));
       else updateAmbience(0, 0, false, 0);
       last = now;
-      if (s.t > 3 && titleOpacity() > 0)
-        setTitleOpacity(Math.max(0, 1 - (s.t - 3) / 0.6));
+      if ((s.t ?? 0) > 3 && titleOpacity() > 0)
+        setTitleOpacity(Math.max(0, 1 - ((s.t ?? 0) - 3) / 0.6));
       if (s.mode !== "menu") draw(canvas, s);
       const prev = ui();
+      const tracked: (keyof GameState)[] = [
+        "hp",
+        "ammo",
+        "weapon",
+        "mode",
+        "inside",
+        "motion",
+        "alert",
+        "inSight",
+        "money",
+        "hasMoney",
+      ];
       if (
-        [
-          "hp",
-          "ammo",
-          "weapon",
-          "mode",
-          "inside",
-          "motion",
-          "alert",
-          "inSight",
-          "money",
-          "hasMoney",
-        ].some((k) => s[k] !== prev[k]) ||
+        tracked.some((k) => s[k] !== prev[k]) ||
         !!s.reload !== !!prev.reload ||
         !!s.headshot !== !!prev.headshot ||
         !!s.sneakKill !== !!prev.sneakKill ||
@@ -307,7 +313,7 @@ function Game() {
     }
     requestAnimationFrame(frame);
   });
-  const control = (key, label) => (
+  const control = (key: string, label: string) => (
     <button
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -348,7 +354,7 @@ function Game() {
             <Show when={ui().weapon !== "knife"}>
               <div>
                 {Array.from({ length: 6 }, (_, i) => (
-                  <i classList={{ empty: i >= ui().ammo }} />
+                  <i classList={{ empty: i >= (ui().ammo ?? 0) }} />
                 ))}
               </div>
             </Show>
@@ -374,7 +380,7 @@ function Game() {
             {ui().level?.name ?? "Dune Express"}
           </b>
         </section>
-        <Show when={ui().headshot > 0}>
+        <Show when={(ui().headshot ?? 0) > 0}>
           <div class="headshot" aria-live="polite">
             <svg class="blood-splatter" viewBox="0 0 320 140" aria-hidden="true">
               <g fill="#7a0608">
@@ -405,7 +411,7 @@ function Game() {
             <span>HEAD SHOT</span>
           </div>
         </Show>
-        <Show when={ui().sneakKill > 0}>
+        <Show when={(ui().sneakKill ?? 0) > 0}>
           <div class="sneaky-death" aria-live="polite">
             <span>SNEAKY DEATH</span>
           </div>
@@ -467,7 +473,9 @@ function Game() {
             <Show
               when={ui().mode === "lost"}
               fallback={
-                <h2>{{ won: "Money stolen!", pause: "Paused" }[ui().mode]}</h2>
+                <h2>
+                  {ui().mode === "won" ? "Money stolen!" : "Paused"}
+                </h2>
               }
             >
               <div class="rip-title">
@@ -515,4 +523,4 @@ function Game() {
     </main>
   );
 }
-render(Game, document.getElementById("root"));
+render(Game, document.getElementById("root")!);

@@ -1,14 +1,15 @@
 import { engineX } from "./movement";
+import type { TrainState } from "./types";
 
 export const driverX = engineX + 40;
 const cruiseSpeed = 150;
 const deceleration = cruiseSpeed / 8;
 
-export function createTrain() {
+export function createTrain(): TrainState {
   return { driverAlive: true, speed: cruiseSpeed, distance: 0 };
 }
 
-export function advanceTrain(train, dt) {
+export function advanceTrain(train: TrainState, dt: number): void {
   if (train.driverAlive) {
     train.distance += train.speed * dt;
     return;

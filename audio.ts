@@ -1,9 +1,9 @@
 // Procedural Web Audio sound effects and ambience for Far to the East.
 const muteKey = "far-to-the-east:muted";
 
-let ctx = null;
-let noiseBuf = null;
-let windGain = null;
+let ctx: AudioContext | null = null;
+let noiseBuf: AudioBuffer | null = null;
+let windGain: GainNode | null = null;
 let clackDist = 0;
 let musicTimer = 0;
 let musicStep = 0;
@@ -28,9 +28,12 @@ export function toggleMute() {
   return muted;
 }
 
-function ensureCtx() {
+function ensureCtx(): AudioContext | null {
   if (muted || typeof window === "undefined") return null;
-  const AC = window.AudioContext || window.webkitAudioContext;
+  const AC =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
   if (!AC) return null;
   if (!ctx) {
     ctx = new AC();
@@ -43,7 +46,16 @@ function ensureCtx() {
   return ctx;
 }
 
-function playNoise(duration, { filter = "bandpass", freq = 1000, q = 1, gain = 0.25, delay = 0 } = {}) {
+function playNoise(
+  duration: number,
+  {
+    filter = "bandpass" as BiquadFilterType,
+    freq = 1000,
+    q = 1,
+    gain = 0.25,
+    delay = 0,
+  } = {},
+) {
   const c = ensureCtx();
   if (!c) return;
   const t = c.currentTime + delay;
@@ -63,7 +75,13 @@ function playNoise(duration, { filter = "bandpass", freq = 1000, q = 1, gain = 0
   src.stop(t + duration + 0.02);
 }
 
-function playTone(type, f1, f2, duration, { gain = 0.2, delay = 0 } = {}) {
+function playTone(
+  type: OscillatorType,
+  f1: number,
+  f2: number,
+  duration: number,
+  { gain = 0.2, delay = 0 } = {},
+) {
   const c = ensureCtx();
   if (!c) return;
   const t = c.currentTime + delay;
@@ -80,7 +98,16 @@ function playTone(type, f1, f2, duration, { gain = 0.2, delay = 0 } = {}) {
   osc.stop(t + duration + 0.02);
 }
 
-function playFormantVowel(c, dest, start, dur, f0Start, f0End, formants, gain = 0.32) {
+function playFormantVowel(
+  c: AudioContext,
+  dest: AudioNode,
+  start: number,
+  dur: number,
+  f0Start: number,
+  f0End: number,
+  formants: [number, number, number][],
+  gain = 0.32,
+) {
   const osc = c.createOscillator();
   osc.type = "sawtooth";
   osc.frequency.setValueAtTime(f0Start, start);
@@ -121,7 +148,15 @@ function playFormantVowel(c, dest, start, dur, f0Start, f0End, formants, gain = 
   sub.stop(start + dur + 0.02);
 }
 
-function playFricative(c, dest, start, dur, freq, q, gain) {
+function playFricative(
+  c: AudioContext,
+  dest: AudioNode,
+  start: number,
+  dur: number,
+  freq: number,
+  q: number,
+  gain: number,
+) {
   const src = c.createBufferSource();
   src.buffer = noiseBuf;
   const flt = c.createBiquadFilter();
@@ -257,7 +292,7 @@ export const sfx = {
 
 // Spaghetti Western soundtrack in D minor (whistle, twangy guitar, upright bass, brushed percussion).
 const STEP_SEC = 0.145; // ~103 BPM relaxed Western trot
-const NOTE = {
+const NOTE: Record<string, number> = {
   E1: 41.2,
   F1: 43.65,
   G1: 49.0,
@@ -286,10 +321,10 @@ const NOTE = {
   D5: 587.33,
 };
 
-function playGuitar(freq, duration = 0.45, gain = 0.06) {
+function playGuitar(freq: number, duration = 0.45, gain = 0.06) {
   const c = ensureCtx();
   if (!c) return;
-  const pluck = (delay, vol) => {
+  const pluck = (delay: number, vol: number) => {
     const t = c.currentTime + delay;
     const osc = c.createOscillator();
     osc.type = "sawtooth";
@@ -314,7 +349,7 @@ function playGuitar(freq, duration = 0.45, gain = 0.06) {
   pluck(0.14, gain * 0.28);
 }
 
-function playWhistle(freq, duration = 0.42, gain = 0.048) {
+function playWhistle(freq: number, duration = 0.42, gain = 0.048) {
   const c = ensureCtx();
   if (!c) return;
   const t = c.currentTime;
@@ -346,7 +381,7 @@ function playWhistle(freq, duration = 0.42, gain = 0.048) {
   playNoise(duration * 0.6, { filter: "bandpass", freq: freq * 1.1, q: 6, gain: gain * 0.14 });
 }
 
-function playUprightBass(freq, duration = 0.36, gain = 0.09) {
+function playUprightBass(freq: number, duration = 0.36, gain = 0.09) {
   const c = ensureCtx();
   if (!c) return;
   const t = c.currentTime;
@@ -410,13 +445,18 @@ function stepMusic() {
   }
 }
 
-function clack(intensity) {
+function clack(intensity: number) {
   const g = 0.09 * intensity;
   playNoise(0.045, { filter: "bandpass", freq: 380, q: 1.5, gain: g });
   playNoise(0.045, { filter: "bandpass", freq: 320, q: 1.5, gain: g * 0.85, delay: 0.095 });
 }
 
-export function updateAmbience(speed, wind, playing, dt) {
+export function updateAmbience(
+  speed: number,
+  wind: number,
+  playing: boolean,
+  dt: number,
+) {
   if (muted || !playing) {
     if (windGain && ctx) windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
     return;
